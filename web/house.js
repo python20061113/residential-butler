@@ -612,7 +612,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
     wall((x+w/2+10.15)/2,z,10.15-x-w/2,.24);
     addRoomDoor({x,z,label,width:w,alongZ:false,openDir});
   }
-  portal(0,-8.5,'淋浴间',1);
+  portal(0,-8.5,'淋浴间',-1);
   portal(-1.2,8.5,'入户玄关',-1);
   wall(-10, 0, .24, 17.2);
   wall(10, 0, .24, 17.2);
@@ -631,8 +631,8 @@ export function startHouse(canvas, onInteract, onRoom, files) {
 
   // Hinged doors & room plaques on Ground Floor (only enclosed rooms have walls/doors)
   addRoomDoor({ x: -2.70, z: -4.3, alongZ: true, width: 1.6, openDir: 1, label: '储藏室' });
-  addRoomDoor({ x: 2.70, z: 4.3, alongZ: true, width: 1.6, openDir: 1, label: '厨房' });
-  addRoomDoor({ x: 2.70, z: -4.3, alongZ: true, width: 1.6, openDir: 1, label: '家务间' });
+  addRoomDoor({ x: 2.70, z: 4.3, alongZ: true, width: 1.6, openDir: -1, label: '厨房' });
+  addRoomDoor({ x: 2.70, z: -4.3, alongZ: true, width: 1.6, openDir: -1, label: '家务间' });
 
   for (const z of [-5.6, 4.7]) {
     framedWindow(-9.84, z, Math.PI / 2);
@@ -1191,7 +1191,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
   }
 
   wall(0, -8.5, 20.3, .24);
-  portal(-4.1,8.5,'主卫',-1);
+  portal(-4.1,8.5,'主卫',1);
   wall(-10, 0, .24, 17.2);
   wall(10, 0, .24, 17.2);
   for (const x of [-2.70, 2.70]) {
@@ -1212,10 +1212,10 @@ export function startHouse(canvas, onInteract, onRoom, files) {
   box(0, 3.21, 0, 20.1, .14, 17.1, cream);
 
   // Hinged doors & plaques for all 4 upper rooms
-  addRoomDoor({ x: -2.70, z: 4.3, alongZ: true, width: 1.6, openDir: -1, label: '卧室' });
-  addRoomDoor({ x: -2.70, z: -4.3, alongZ: true, width: 1.6, openDir: -1, label: '书房' });
-  addRoomDoor({ x: 2.70, z: -4.3, alongZ: true, width: 1.6, openDir: 1, label: '展示厅' });
-  addRoomDoor({ x: 2.70, z: 4.3, alongZ: true, width: 1.6, openDir: 1, label: '衣帽间' });
+  addRoomDoor({ x: -2.70, z: 4.3, alongZ: true, width: 1.6, openDir: 1, label: '卧室' });
+  addRoomDoor({ x: -2.70, z: -4.3, alongZ: true, width: 1.6, openDir: 1, label: '书房' });
+  addRoomDoor({ x: 2.70, z: -4.3, alongZ: true, width: 1.6, openDir: -1, label: '展示厅' });
+  addRoomDoor({ x: 2.70, z: 4.3, alongZ: true, width: 1.6, openDir: -1, label: '衣帽间' });
 
   // Study (NW): dense floor-to-top multi-bay open bookcase (tight upright spines!)
   for (const [x, first] of [[-7.6, 1], [-4.8, 3]]) {
@@ -3098,18 +3098,25 @@ export function startHouse(canvas, onInteract, onRoom, files) {
   ];
 
   function nearestNode(pos, lvl, preferClear = false) {
+    const wantRoom = lvl < 0 ? '地下室' : getRoomAt(pos.x, pos.z, lvl);
+    let bestSameClear = null, bestSameClearD = Infinity;
+    let bestSameAny = null, bestSameAnyD = Infinity;
     let best = null, bestD = Infinity;
     let bestAny = null, bestAnyD = Infinity;
     const planBlocked = preferClear ? blockers({ floor: lvl, ignoreDoors: true, ignorePlayer: true }) : null;
     for (const [id, n] of Object.entries(navNodes)) {
       if (n.floor !== lvl) continue;
       const d = Math.hypot(pos.x - n.x, pos.z - n.z);
-      if (d < bestAnyD) { bestAnyD = d; bestAny = id; }
-      if (preferClear && d < bestD && clearLine(pos, n, planBlocked, .12)) {
-        bestD = d; best = id;
+      const sameRoom = (lvl < 0 ? '地下室' : getRoomAt(n.x, n.z, lvl)) === wantRoom;
+      const clear = preferClear && clearLine(pos, n, planBlocked, .12);
+      if (sameRoom) {
+        if (d < bestSameAnyD) { bestSameAnyD = d; bestSameAny = id; }
+        if (clear && d < bestSameClearD) { bestSameClearD = d; bestSameClear = id; }
       }
+      if (d < bestAnyD) { bestAnyD = d; bestAny = id; }
+      if (clear && d < bestD) { bestD = d; best = id; }
     }
-    return best || bestAny;
+    return bestSameClear || bestSameAny || best || bestAny;
   }
 
   function smoothWalkSegment(startPos, endPos, lvl, yVal) {
@@ -3180,7 +3187,11 @@ export function startHouse(canvas, onInteract, onRoom, files) {
     if (!targetNode) return [];
     const targetBlocked = blockers({ floor: targetNode.floor, ignoreDoors: true, ignorePlayer: true });
     const rawTarget = exactEnd ?? targetNode;
-    const safeTarget = findNearestClear(rawTarget, targetBlocked, 1.15) || rawTarget;
+    const goalRoom = targetNode.floor < 0 ? '地下室' : getRoomAt(rawTarget.x, rawTarget.z, targetNode.floor);
+    const sameRoomAccept = (x, z) => (targetNode.floor < 0 ? '地下室' : getRoomAt(x, z, targetNode.floor)) === goalRoom;
+    const safeTarget = findNearestClear(rawTarget, targetBlocked, 1.35, sameRoomAccept)
+      || findNearestClear(rawTarget, targetBlocked, 1.35)
+      || rawTarget;
     const inStair1 = fromPos.x >= 1.0 && fromPos.x <= 2.6 && fromPos.z >= -3.25 && fromPos.z <= 2.65;
     const inStair2 = fromPos.x >= -8.65 && fromPos.x <= -4.20 && fromPos.z >= -8.05 && fromPos.z <= -6.45;
     if (fromFloor === targetNode.floor && !inStair1 && !inStair2) {
@@ -3539,6 +3550,34 @@ export function startHouse(canvas, onInteract, onRoom, files) {
   }
   const status=document.getElementById('activity'), job=document.getElementById('job');
   document.getElementById('cancel-job').onclick=()=>cancelWork();
+  function actionPriority(type) {
+    if (['stop_task', 'come_to_player', 'confirm_offer'].includes(type)) return 100;
+    if (['fetch_prop', 'fetch_item', 'fetch_remote', 'take_from_player', 'play_music', 'tv_control', 'tv_interact', 'projector_control', 'set_lights', 'toggle_door', 'toggle_trapdoor', 'all_doors', 'open_furniture', 'close_furniture', 'walk_to_room', 'sit_rest', 'leave'].includes(type)) return 60;
+    if (['tidy_room', 'take_out_items', 'move_items', 'fold_clothes', 'bin_control'].includes(type)) return 20;
+    return 40;
+  }
+  function phasePriority(phase = '') {
+    if (!phase) return 0;
+    if (phase === 'summon_to_player' || phase === 'fetch_confirm_offer') return 100;
+    if (phase.startsWith('tidy') || phase.startsWith('take_out') || phase.startsWith('move') || phase.startsWith('fold') || phase.startsWith('bin_')) return 20;
+    return 60;
+  }
+  function preemptCurrentTask(reason = '已被高优先级任务抢占') {
+    if (!butlerTask) return;
+    mark(butlerTask.record, reason);
+    butlerTask.job?.cancel?.();
+    const toReturn = new Set(clearButlerCarried());
+    if (butlerTask.carryEntry) toReturn.add(butlerTask.carryEntry);
+    for (const e of butlerTask.carried || []) if (e) toReturn.add(e);
+    for (const e of toReturn) {
+      const p = e.group.getWorldPosition(new THREE.Vector3());
+      p.y = butler.position.y + .01;
+      storage.placeAtByButler(e, p, butlerFloor);
+    }
+    butlerTask = null;
+    butlerPath = [];
+    resumePoint = null;
+  }
   function cancelWork() {
     mark(butlerTask?.record,'已停止');
     for(const fn of queue)mark(fn.record,'已取消');
@@ -3725,24 +3764,24 @@ export function startHouse(canvas, onInteract, onRoom, files) {
     if(activeJobTarget)ignore.add(activeJobTarget);
     const flatKinds=new Set(['paper','folder','binder','album','audio','video','remote','pouch']);
     const loose=storage.floorItems().filter(e=>e.floor===lvl && !ignore.has(e) && !flatKinds.has(e.item?.kind) && (e.dims?.height||0)>=.72);
-    const fixed=obstacles.filter(ob=>ob.active&&ob.floor===lvl&&!(ignoreDoors&&ob.isDoor)&&(ob.yMax??3.2)>.14);
+    const fixed=obstacles.filter(ob=>ob.active&&ob.floor===lvl&&!(ignoreDoors&&ob.isDoor)&&!(ob.isDoor&&ob.doorObj?.open)&&(ob.yMax??3.2)>.14);
     const decor=looseDecor.filter(d=>d.floor===lvl);
     const _bp=new THREE.Vector3();
     return (x,z)=>{
       if(fixed.some(ob=>{
-        const pad=ob.isDoor&&ob.doorObj?.open?.02:.09;
+        const pad=ob.isDoor&&ob.doorObj?.open?.00:.01;
         return Math.abs(x-ob.x)<ob.a+pad&&Math.abs(z-ob.z)<ob.b+pad;
       }))return true;
-      if(panels.some(({bounds:b,level})=>level===lvl&&b.max.y>feet+.04&&b.min.y<feet+1.55&&x>b.min.x-.28&&x<b.max.x+.28&&z>b.min.z-.28&&z<b.max.z+.28))return true;
-      if(decor.some(d=>d.g.parent===scene && !d.g.userData?.storage?.physics && Math.hypot(d.g.position.x-x,d.g.position.z-z)<.44))return true;
+      if(panels.some(({bounds:b,level})=>level===lvl&&b.max.y>feet+.04&&b.min.y<feet+1.55&&x>b.min.x-.18&&x<b.max.x+.18&&z>b.min.z-.18&&z<b.max.z+.18))return true;
+      if(decor.some(d=>d.g.parent===scene && !d.g.userData?.storage?.physics && Math.hypot(d.g.position.x-x,d.g.position.z-z)<.34))return true;
       if(bins.some(bin=>{
         if(bin.floor!==lvl||bin.body?.state!=='placed'||bin.body?.physics)return false;
         bin.shell.updateWorldMatrix?.(true,false);
         const p=bin.shell.getWorldPosition(_bp);
         const dx=x-p.x,dz=z-p.z,c=Math.cos(bin.shell.rotation.y),s=Math.sin(bin.shell.rotation.y);
-        return Math.abs(dx*c-dz*s)<.68&&Math.abs(dx*s+dz*c)<.58;
+        return Math.abs(dx*c-dz*s)<.56&&Math.abs(dx*s+dz*c)<.48;
       }))return true;
-      if(loose.some(e=>Math.hypot(e.group.position.x-x,e.group.position.z-z)<.28+Math.max(e.dims.width,e.dims.depth)*.50))return true;
+      if(loose.some(e=>Math.hypot(e.group.position.x-x,e.group.position.z-z)<.18+Math.max(e.dims.width,e.dims.depth)*.42))return true;
       if(includeStairs){
         if(lvl===0&&((x>.92&&x<2.75&&z>-3.35&&z<2.40)||(trapOpen&&x>-8.75&&x<-4.10&&z>-8.15&&z<-6.35)))return true;
         if(lvl===1&&x>.92&&x<2.75&&z>-3.22&&z<2.75)return true;
@@ -3920,7 +3959,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
         const u = butlerJump.t;
         const x = THREE.MathUtils.lerp(butlerJump.from.x, butlerJump.to.x, u);
         const z = THREE.MathUtils.lerp(butlerJump.from.z, butlerJump.to.z, u);
-        const y = THREE.MathUtils.lerp(butlerJump.from.y, butlerJump.to.y, u) + Math.sin(Math.PI * u) * 0.62;
+        const y = THREE.MathUtils.lerp(butlerJump.from.y, butlerJump.to.y, u) + Math.sin(Math.PI * u) * 0.78;
         butler.position.set(x, y, z);
         faceToward(butlerJump.to.x, butlerJump.to.z);
         butlerWalkedThisFrame = true;
@@ -4003,29 +4042,50 @@ export function startHouse(canvas, onInteract, onRoom, files) {
               }
             }
             if(looseBlock&&storage.shoveAway){
-              step.shoveCd=now+600;
+              step.shoveCd=now+300;
               const lp=looseBlock.group.getWorldPosition(new THREE.Vector3());
               const perpX=-dz/dist,perpZ=dx/dist;
               const outX=lp.x-butler.position.x,outZ=lp.z-butler.position.z;
               const sideSign=(perpX*outX+perpZ*outZ)>=0?1:-1;
               const sideX=perpX*sideSign+outX*0.35,sideZ=perpZ*sideSign+outZ*0.35;
-              if(storage.shoveAway(looseBlock,sideX,sideZ,3.6)){
-                butlerSay(`有「${looseBlock.item?.name||'东西'}」挡路，我先把它挪开。`,{duration:3200});
+              if(storage.shoveAway(looseBlock,sideX,sideZ,5.4)){
+                butlerSay(`有「${looseBlock.item?.name||'东西'}」挡路，我先把它扔远点。`,{duration:3200});
                 return false;
               }
             }
           }
-          // 4. Parabolic jump over low obstacles (yMax <= 0.72) when landing spot ahead is clear
+          // 4. Repeated parabolic vault-jump over low obstacles (yMax <= 0.95)
           if(now>(step.jumpCd||0)){
-            const lowHit=obstacles.find(ob=>ob.active&&ob.floor===butlerFloor&&(ob.yMax??3.2)<=.72&&Math.abs(hitX-ob.x)<ob.a+.14&&Math.abs(hitZ-ob.z)<ob.b+.14);
+            const lowHit=obstacles.find(ob=>ob.active&&ob.floor===butlerFloor&&(ob.yMax??3.2)<=.95&&Math.abs(hitX-ob.x)<ob.a+.14&&Math.abs(hitZ-ob.z)<ob.b+.14);
             if(lowHit){
-              const landX=butler.position.x+(dx/dist)*.95,landZ=butler.position.z+(dz/dist)*.95;
-              if(!stepBlocked(landX,landZ)){
-                step.jumpCd=now+1200;
-                butlerJump={from:butler.position.clone(),to:new THREE.Vector3(landX,step.y,landZ),t:0,dur:.48};
-                butlerSay('前面有点窄，我跳过去。',{duration:2400});
-                return false;
+              for(const jumpDist of [.95,1.25,1.55]){
+                const landX=butler.position.x+(dx/dist)*jumpDist,landZ=butler.position.z+(dz/dist)*jumpDist;
+                if(!stepBlocked(landX,landZ)){
+                  step.jumpCd=now+620;
+                  butlerJump={from:butler.position.clone(),to:new THREE.Vector3(landX,step.y,landZ),t:0,dur:.46};
+                  butlerSay('我直接跳过去。',{duration:2200});
+                  return false;
+                }
               }
+            }
+          }
+          // 4b. Player-style X/Z axis wall-sliding so butler glides smoothly along edges instead of stopping
+          if(Math.abs(dx)>.05){
+            const sx=butler.position.x+Math.sign(dx)*speed;
+            if(!stepBlocked(sx,butler.position.z)){
+              butler.position.x=sx;
+              faceToward(step.x,step.z);
+              butlerWalkedThisFrame=true;
+              return false;
+            }
+          }
+          if(Math.abs(dz)>.05){
+            const sz=butler.position.z+Math.sign(dz)*speed;
+            if(!stepBlocked(butler.position.x,sz)){
+              butler.position.z=sz;
+              faceToward(step.x,step.z);
+              butlerWalkedThisFrame=true;
+              return false;
             }
           }
           // 5. Escape slight overlap if already touching an obstacle
@@ -4045,12 +4105,14 @@ export function startHouse(canvas, onInteract, onRoom, files) {
           }
           if(step.retry>now)return false;
           step.retry=now+180;
+          const goalRoom = butlerFloor < 0 ? '地下室' : getRoomAt(step.x, step.z, butlerFloor);
+          const sameRoomAccept = (x, z) => (butlerFloor < 0 ? '地下室' : getRoomAt(x, z, butlerFloor)) === goalRoom;
           if(stepBlocked(step.x,step.z)){
-            const clearGoal=findNearestClear(step,stepBlocked,1.75);
+            const clearGoal=findNearestClear(step,stepBlocked,1.75,sameRoomAccept)||findNearestClear(step,stepBlocked,1.75);
             if(clearGoal){step.x=clearGoal.x;step.z=clearGoal.z;}
           }
-          const path=detour(butler.position,step,stepBlocked,{step:.20,maxIter:8000,allowPartial:true,maxBestH:1.55})
-            || detour(butler.position,step,stepBlocked,{step:.30,maxIter:8000,allowPartial:true,maxBestH:2.2});
+          const path=detour(butler.position,step,stepBlocked,{step:.20,maxIter:8000,allowPartial:true,maxBestH:1.55,goalAccept:sameRoomAccept})
+            || detour(butler.position,step,stepBlocked,{step:.30,maxIter:8000,allowPartial:true,maxBestH:2.2,goalAccept:sameRoomAccept});
           if(path){butlerPath.splice(0,1,...path);return !butlerPath.length}
           if(!step.since)step.since=now;
           const maxWait = butlerTask?.phase==='tidy_walk' ? 2500 : 4500;
@@ -5177,7 +5239,9 @@ export function startHouse(canvas, onInteract, onRoom, files) {
     setThinking,
     hideButlerBubble,
     summonButler(keepTalking = false) {
-      if (butlerTask) return;
+      if (butlerTask && butlerTask.phase !== 'summon_to_player') {
+        preemptCurrentTask('响应主人呼唤');
+      }
       butlerSeatedSpot = null; resting = false;
       butlerFace.setOverride('surprised', 1100);
       const dist = Math.hypot(camera.position.x - butler.position.x, camera.position.z - butler.position.z);
@@ -5493,8 +5557,20 @@ export function startHouse(canvas, onInteract, onRoom, files) {
           }else mark(record,'已执行');
         };
         recentTasks.push(record);
-        if(act.type==='stop_task'||(act.type==='set_lights' && actions.length===1))execute();
-        else queue.push(Object.assign(execute,{record}));
+        const prio = actionPriority(act.type);
+        const jobFn = Object.assign(execute, { record, prio });
+        if (act.type === 'stop_task' || (act.type === 'set_lights' && actions.length === 1)) {
+          execute();
+        } else if (butlerTask && prio > phasePriority(butlerTask.phase)) {
+          preemptCurrentTask('让位于高优先级指令');
+          queue.unshift(jobFn);
+        } else if (prio >= 60 && queue.length) {
+          const insertAt = queue.findIndex(fn => (fn.prio ?? 20) < prio);
+          if (insertAt >= 0) queue.splice(insertAt, 0, jobFn);
+          else queue.push(jobFn);
+        } else {
+          queue.push(jobFn);
+        }
       }
       persist();
     },
