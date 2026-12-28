@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>住宅管家</title>
+<link rel="stylesheet" href="/style.css">
+<main>
+  <canvas id="house" tabindex="-1" aria-label="可以走动的三维住宅"></canvas>
+  <div class="shade"></div>
+  <header class="hud">
+    <div><h1>住宅管家</h1><div id="room-name">中央走廊</div><div id="room-index"></div></div>
+    <div id="job" hidden><span id="activity" role="status"></span> <button id="cancel-job">停止</button></div>
+    <button id="open-list">收纳表 [Tab]</button>
+  </header>
+  <div id="reticle" aria-hidden="true"></div>
+  <div id="charge" hidden>松开 Q 扔出 <progress id="power" max="100" value="0"></progress> <span>0%</span></div>
+  <p id="object-name" role="status"></p>
+  <footer class="hud bottom">
+    <div id="walk-help">WASD 移动 · Space 跳跃 · Ctrl 下蹲 · 左键拿起 · E 打开 · Q 放下 / 长按扔出 · C 呼唤 · T 对话 · Tab 收纳表 · Esc 退出</div>
+  </footer>
+  <section id="quick-talk" hidden aria-label="对管家说话">
+    <div id="quick-choices" hidden></div>
+    <form id="talk">
+      <div class="query-row">
+        <input id="say" maxlength="300" aria-label="对管家说" placeholder="直接打字吩咐管家… (Enter 发送 · Esc 结束)" autocomplete="off">
+        <button type="submit">发送</button>
+        <button type="button" id="end-talk">结束</button>
+      </div>
+    </form>
+  </section>
+  <aside id="panel" aria-label="文件查找和收纳表" hidden>
+    <header><h2 id="panel-title">找文件</h2><button id="close" aria-label="关闭面板">关闭</button></header>
+    <section id="browse">
+    <nav><button id="search-tab">找文件</button><button id="table-tab">收纳表</button></nav>
+    <form id="query">
+      <label for="keyword">想找什么？</label>
+      <div class="query-row"><input id="keyword" maxlength="160" placeholder="例如：上周的缴费截图"><button type="submit" id="find">寻找</button></div>
+      <div class="filters"><label><input id="image-only" type="checkbox"> 只看图片</label><label><input id="last-week" type="checkbox"> 上周修改</label></div>
+    </form>
+    <div class="table-tools" id="table-tools" hidden>
+      <a href="/api/folders.csv">导出收纳表</a><button id="rescan">重新分类</button>
+    </div>
+    <button id="up-folder" hidden>返回上一层</button>
+    <button id="folder-album" hidden>打开这个文件夹的相册</button>
+    <p id="index-status" aria-live="polite"></p>
+    <p id="result-status" aria-live="polite"></p>
+    <button id="refine" hidden>按管家的理解查找</button>
+    <div id="results"></div>
+    <button id="more" hidden>看更多</button>
+    </section>
+  </aside>
+  <dialog id="preview" aria-labelledby="book-title">
+    <header class="book-header"><h2 id="book-title"></h2><button id="end-preview">合上</button></header>
+    <div id="album-page" hidden><p id="album-name"></p><img id="original" alt="">
+      <div class="book-controls"><button id="prev-photo">上一页</button><span id="page-number"></span><button id="next-photo">下一页</button></div>
+    </div>
+    <div id="paper-page" hidden><p id="paper-note"></p><button id="vault-pin" hidden></button><pre id="paper-text"></pre></div>
+  </dialog>
+  <div id="tv-history" role="group" aria-label="电视浏览器导航" hidden>
+    <span></span>
+    <button type="button" data-nav="back" aria-keyshortcuts="Alt+ArrowLeft" title="后退 (Alt + ←)">后退 <kbd>Alt ←</kbd></button>
+    <button type="button" data-nav="forward" aria-keyshortcuts="Alt+ArrowRight" title="前进 (Alt + →)">前进 <kbd>Alt →</kbd></button>
+  </div>
+  <form id="tv-url-ime" hidden aria-label="电视网址或搜索">
+    <input id="tv-url-ime-input" maxlength="200" placeholder="输入网址或搜索词，回车前往… (Esc 取消)" autocomplete="off">
+    <button type="submit">前往</button>
+  </form>
+  <form id="vinyl-ime" hidden aria-label="翻找唱片箱搜索">
+    <input id="vinyl-ime-input" maxlength="80" placeholder="输入歌名或歌手，回车翻箱找歌… (Esc 取消)" autocomplete="off">
+    <button type="submit">翻箱搜歌</button>
+  </form>
+  <div id="notice" role="status"></div>
+</main>
+<script type="module" src="/app.js"></script>
+</html>

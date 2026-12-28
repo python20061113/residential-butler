@@ -1,0 +1,9 @@
+/data/
+/model-parts/
+/.env
+/.env.*
+/node_modules/
+*.gguf
+*.sqlite*
+*.log
+*.lnk

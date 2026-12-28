@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>住宅电视 · 内置浏览器</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, -apple-system, "Microsoft YaHei", sans-serif; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 48px 64px; color: #f6e7cc;
+    background: radial-gradient(circle at 50% 25%, #3a2b1d 0%, #1d1610 55%, #110d0a 100%);
+  }
+  .brand { font-size: 54px; font-weight: 800; letter-spacing: .12em; color: #f2cf8c; margin: 0 0 10px; text-shadow: 0 6px 24px #000a; }
+  .sub { font-size: 22px; color: #cbb693; margin: 0 0 42px; }
+  .engines { display: flex; gap: 14px; margin-bottom: 18px; }
+  .engine {
+    padding: 10px 26px; border-radius: 999px; border: 2px solid #755b3c; background: #261e17; color: #e8d3ae;
+    font-size: 22px; cursor: pointer; transition: all .15s;
+  }
+  .engine.active { background: #d4aa62; border-color: #f3cf8d; color: #1f160e; font-weight: 700; }
+  .search-form { width: min(1160px, 92vw); display: flex; gap: 16px; margin-bottom: 54px; }
+  .search-form input {
+    flex: 1; height: 74px; padding: 0 28px; font-size: 28px; color: #fff5e3;
+    background: #14100d; border: 2px solid #9f7c4c; border-radius: 18px; outline: none;
+  }
+  .search-form input:focus { border-color: #f0cb83; box-shadow: 0 0 0 4px #d4aa6233; }
+  .search-form button {
+    height: 74px; padding: 0 44px; font-size: 28px; font-weight: 700; border: none; border-radius: 18px;
+    background: linear-gradient(135deg, #e0b971, #be8f46); color: #1f160e; cursor: pointer;
+  }
+  .grid { width: min(1240px, 94vw); display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  .tile {
+    display: flex; flex-direction: column; gap: 8px; padding: 30px 32px; text-decoration: none;
+    background: #281f17e6; border: 2px solid #6b5338; border-radius: 22px; color: inherit;
+    transition: transform .15s, border-color .15s, background .15s;
+  }
+  .tile:hover { transform: translateY(-4px); border-color: #e8c076; background: #36291e; }
+  .tile strong { font-size: 32px; color: #f7e4be; }
+  .tile span { font-size: 20px; color: #bfa886; }
+  .tip { margin-top: 48px; font-size: 20px; color: #9c886c; }
+</style>
+</head>
+<body>
+  <h1 class="brand">住宅电视浏览器</h1>
+  <p class="sub">1080P 高清内置网页 · 可直接鼠标点击浏览，也可喊管家帮你搜视频或查资料</p>
+  <div class="engines" id="engines">
+    <button type="button" class="engine active" data-engine="bing">必应搜索</button>
+    <button type="button" class="engine" data-engine="bilibili">B站搜视频</button>
+    <button type="button" class="engine" data-engine="baidu">百度搜索</button>
+    <button type="button" class="engine" data-engine="netease">网易云搜歌</button>
+  </div>
+  <form class="search-form" id="form">
+    <input id="q" placeholder="输入关键词搜索，或直接输入网址 (如 bilibili.com)" autofocus autocomplete="off">
+    <button type="submit">前往</button>
+  </form>
+  <div class="grid">
+    <a class="tile" href="https://www.bilibili.com"><strong>哔哩哔哩 B站</strong><span>热门视频 · 番剧 · 直播</span></a>
+    <a class="tile" href="https://www.baidu.com"><strong>百度搜索</strong><span>中文网页与百科检索</span></a>
+    <a class="tile" href="https://www.bing.com"><strong>必应搜索</strong><span>简洁图文与新闻检索</span></a>
+    <a class="tile" href="https://music.163.com"><strong>网易云音乐</strong><span>在线歌单与排行榜</span></a>
+    <a class="tile" href="https://www.zhihu.com"><strong>知乎</strong><span>问答讨论与专栏文章</span></a>
+    <a class="tile" href="https://github.com"><strong>GitHub</strong><span>开源项目与代码仓库</span></a>
+  </div>
+  <p class="tip">提示：直接点击链接即可在本屏打开 · 滚轮上下浏览 · 按 Esc 起身（屏幕保持点亮）</p>
+  <script>
+    let engine = 'bing';
+    const engines = document.querySelectorAll('.engine');
+    engines.forEach(btn => btn.addEventListener('click', () => {
+      engine = btn.dataset.engine;
+      engines.forEach(b => b.classList.toggle('active', b === btn));
+    }));
+    document.getElementById('form').addEventListener('submit', e => {
+      e.preventDefault();
+      const raw = document.getElementById('q').value.trim();
+      if (!raw) return;
+      if (/^https?:\/\//i.test(raw)) { location.href = raw; return; }
+      if (/^[\w-]+(\.[\w-]+)+(:\d+)?(\/.*)?$/i.test(raw)) { location.href = 'https://' + raw; return; }
+      const enc = encodeURIComponent(raw);
+      if (engine === 'bilibili') location.href = 'https://search.bilibili.com/all?keyword=' + enc;
+      else if (engine === 'baidu') location.href = 'https://www.baidu.com/s?wd=' + enc;
+      else if (engine === 'netease') location.href = 'https://music.163.com/#/search/m/?s=' + enc;
+      else location.href = 'https://www.bing.com/search?q=' + enc;
+    });
+  </script>
+</body>
+</html>

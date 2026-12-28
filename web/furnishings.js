@@ -1,0 +1,15 @@
+export const furnishings = {
+  lounge:   { floor: 1, room: '玄关',     name: '鞋柜',       x: -4.2, z: 7.95 },
+  coffee:   { floor: 1, room: '客厅',     name: '茶几抽屉',   x: -6.4, z: 4.3 },
+  pantry:   { floor: 1, room: '厨房',     name: '厨具抽屉',   x: 6.2,  z: 7.75 },
+  fridge:   { floor: 1, room: '厨房',     name: '冰箱',       x: 9.15, z: 6.6 },
+  utility:  { floor: 1, room: '家务间',   name: '设备柜',     x: 6.2,  z: -7.85 },
+  store:    { floor: 0, room: '地下室',   name: '冷备书墙与收纳箱', x: -7.8, z: -1.6 },
+  archive:  { floor: 0, room: '地下室',   name: '综合档案壁柜',     x: -1.2, z: 3.45 },
+  sysvault: { floor: 0, room: '地下室',   name: '系统与程序书墙',   x: 6.65, z: -2.2 },
+  safe:     { floor: 0, room: '地下室',   name: '保险箱',           x: 4.5,  z: -7.82 },
+  night:    { floor: 2, room: '卧室',     name: '床头柜',     x: -8.7, z: 6.8 },
+  study:    { floor: 2, room: '书房',     name: '文件书柜',   x: -6.2, z: -7.6 },
+  gallery:  { floor: 2, room: '展示厅',   name: '玻璃相册柜', x: 6.4,  z: -7.85 },
+  linen:    { floor: 2, room: '衣帽间',   name: '衣帽斗柜',   x: 7.0,  z: 7.5 },
+};
