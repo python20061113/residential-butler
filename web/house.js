@@ -3593,7 +3593,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
       .filter(e => e.floor === butlerFloor)
       .sort((a, b) => a.group.position.distanceTo(butler.position) - b.group.position.distanceTo(butler.position));
   }
-  function findScatterProps(targetType, roomName, itemName = '') {
+  function findScatterProps(targetType, roomName, itemName = '', allowFallback = true) {
     const kw = String(itemName || '').trim().toLowerCase();
     const roomOf = e => {
       if (!e?.group) return '';
@@ -3612,7 +3612,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
     if (roomName && roomName !== 'all') {
       const inRoom = filtered.filter(e => roomOf(e) === roomName);
       if (inRoom.length) return inRoom;
-      if (targetType === 'clothes') {
+      if (allowFallback && targetType === 'clothes') {
         for (const fallback of ['衣帽间', '家务间']) {
           const hit = filtered.filter(e => roomOf(e) === fallback);
           if (hit.length) return hit;
@@ -3621,6 +3621,47 @@ export function startHouse(canvas, onInteract, onRoom, files) {
       return [];
     }
     return filtered;
+  }
+  function advanceTakeOutTask(task) {
+    if (Array.isArray(task.moreFurniture) && task.moreFurniture.length) {
+      const nextKey = task.moreFurniture.shift();
+      const nextCab = cabinetNav[nextKey];
+      if (nextCab) {
+        task.furnKey = nextKey;
+        task.cab = nextCab;
+        task.shelf = 1;
+        task.explicitShelf = false;
+        task.queue = [];
+        butlerPath = planButlerPath(nextCab.node);
+        task.phase = 'take_out_walk';
+        return true;
+      }
+    }
+    if (!task.floorChecked && (task.openFolders || task.source === 'both')) {
+      task.floorChecked = true;
+      const floorList = findUnopenedFloorContainers(task.room);
+      if (floorList.length) {
+        task.floorQueue = floorList.slice(0, task.count);
+        task.unpackedCount = 0;
+        const first = task.floorQueue[0];
+        const fp = first.group.getWorldPosition(new THREE.Vector3());
+        butlerPath = planButlerPath(nearestNode(fp, first.floor), fp);
+        task.phase = 'take_out_floor_walk';
+        butlerSay(`再去把${task.room || '地上'} ${task.floorQueue.length} 个未拆文件夹打开抖出来。`, { duration: 2800 });
+        return true;
+      }
+    }
+    if (Array.isArray(task.afterProps) && task.afterProps.length) {
+      const first = task.afterProps[0];
+      const fp = first.group.getWorldPosition(new THREE.Vector3());
+      butlerPath = planButlerPath(nearestNode(fp, first.floor), fp);
+      task.propQueue = task.afterProps.splice(0);
+      task.targetType = 'all';
+      task.tossedCount = 0;
+      task.phase = 'take_out_prop_walk';
+      return true;
+    }
+    return false;
   }
   function fetchLoose(entry){
     if(!entry||entry.physics||entry.state==='held'||entry.state==='butler')return;
@@ -4152,31 +4193,9 @@ export function startHouse(canvas, onInteract, onRoom, files) {
               [pool[i], pool[j]] = [pool[j], pool[i]];
             }
           }
-          task.queue = pool.slice(0, task.count);
+          task.queue = pool.slice(0, task.perCab || task.count);
           if (!task.queue.length) {
-            if (task.openFolders || task.source === 'both') {
-              const floorList = findUnopenedFloorContainers(task.room);
-              if (floorList.length) {
-                task.floorQueue = floorList.slice(0, task.count);
-                task.unpackedCount = 0;
-                const first = task.floorQueue[0];
-                const fp = first.group.getWorldPosition(new THREE.Vector3());
-                butlerPath = planButlerPath(nearestNode(fp, first.floor), fp);
-                task.phase = 'take_out_floor_walk';
-                butlerSay(`柜格空了，我去把地上 ${task.floorQueue.length} 个文件夹打开抖出来。`, { duration: 3000 });
-                return;
-              }
-            }
-            if (Array.isArray(task.afterProps) && task.afterProps.length) {
-              const first = task.afterProps[0];
-              const fp = first.group.getWorldPosition(new THREE.Vector3());
-              butlerPath = planButlerPath(nearestNode(fp, first.floor), fp);
-              task.propQueue = task.afterProps.splice(0);
-              task.targetType = 'all';
-              task.tossedCount = 0;
-              task.phase = 'take_out_prop_walk';
-              return;
-            }
+            if (advanceTakeOutTask(task)) return;
             butlerSay(`「${furnishings[task.furnKey]?.name || task.furnKey}」里没有可取出的物品。`, { duration: 3200 });
             mark(task.record, '柜格为空');
             butlerTask = null;
@@ -4191,16 +4210,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
         if (now < (task.nextPullAt || 0)) return;
         const item = task.queue.shift();
         if (!item) {
-          if (Array.isArray(task.afterProps) && task.afterProps.length) {
-            const first = task.afterProps[0];
-            const fp = first.group.getWorldPosition(new THREE.Vector3());
-            butlerPath = planButlerPath(nearestNode(fp, first.floor), fp);
-            task.propQueue = task.afterProps.splice(0);
-            task.targetType = 'all';
-            task.tossedCount = 0;
-            task.phase = 'take_out_prop_walk';
-            return;
-          }
+          if (advanceTakeOutTask(task)) return;
           const label = furnishings[task.furnKey]?.name || task.furnKey;
           const extra = task.spilled > 0 ? `，并打开抖落了 ${task.spilled} 份子文件` : '';
           butlerSay(`已从「${label}」取出 ${task.pulled} 件物品${extra}。`, { duration: 3600 });
@@ -4232,16 +4242,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
       } else if (task.phase === 'take_out_floor_walk') {
         const cur = task.floorQueue?.[0];
         if (!cur) {
-          if (Array.isArray(task.afterProps) && task.afterProps.length) {
-            const first = task.afterProps[0];
-            const fp = first.group.getWorldPosition(new THREE.Vector3());
-            butlerPath = planButlerPath(nearestNode(fp, first.floor), fp);
-            task.propQueue = task.afterProps.splice(0);
-            task.targetType = 'all';
-            task.tossedCount = 0;
-            task.phase = 'take_out_prop_walk';
-            return;
-          }
+          if (advanceTakeOutTask(task)) return;
           const n = task.unpackedCount || 0, sp = task.spilled || 0;
           butlerSay(n ? `已把地上 ${n} 个文件夹打开，抖落了 ${sp} 份子文件。` : '地上没有可继续打开的文件夹了。', { duration: 3600 });
           mark(task.record, n ? `已打开 ${n} 个` : '无可打开项');
@@ -5574,12 +5575,17 @@ export function startHouse(canvas, onInteract, onRoom, files) {
             ? [act.furniture]
             : (roomFurnMap[targetRoom] || ['lounge']);
           const furnKey = candKeys.find(k => cabinetNav[k]) || 'lounge';
+          const moreFurniture = act.furniture ? [] : candKeys.slice(1).filter(k => k !== furnKey && cabinetNav[k]);
+          const perCab = Math.max(2, Math.ceil(count / Math.max(1, 1 + moreFurniture.length)));
           const cab = cabinetNav[furnKey];
           if (cab) {
             const explicitShelf = Number.isInteger(act.shelf) && act.shelf >= 1;
             const shelf = explicitShelf ? act.shelf : 1;
             const afterProps = targetType === 'all'
-              ? [...findScatterProps('clothes', targetRoom, act.item_name || ''), ...findScatterProps('props', targetRoom, act.item_name || '')].slice(0, count)
+              ? [
+                  ...findScatterProps('clothes', targetRoom, act.item_name || '', false).filter(e => !e.cloth?.isMessy?.()),
+                  ...findScatterProps('props', targetRoom, act.item_name || '', false).filter(e => !e.onFloor),
+                ].slice(0, count)
               : null;
             butlerPath = planButlerPath(cab.node);
             butlerTask = {
@@ -5587,6 +5593,9 @@ export function startHouse(canvas, onInteract, onRoom, files) {
               room: targetRoom,
               source,
               furnKey,
+              moreFurniture,
+              perCab,
+              floorChecked: false,
               cab,
               shelf,
               explicitShelf,
