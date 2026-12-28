@@ -19,11 +19,11 @@
 从 [v0.1.0 的发布页](https://github.com/python20061113/residential-butler/releases/tag/v0.1.0) 下载全部 `model-*.part-*` 附件，放进项目根目录的 `model-parts` 文件夹。在项目根目录打开 PowerShell 并运行：
 
 ```powershell
-powershell.exe -NoProfile -File .\model\Install-Model.ps1
+node .\model\install-model.mjs
 ollama list
 ```
 
-如果 Ollama 服务使用自定义模型目录，运行脚本时加上 `-ModelDirectory 'D:\OllamaModels'` 并改为服务实际使用的路径。安装脚本在写入模型索引之前会校验每个模型文件。
+如果 Ollama 服务使用自定义模型目录，可运行 `node .\model\install-model.mjs .\model-parts 'D:\OllamaModels'`，把最后一项改为服务实际使用的路径。安装脚本在写入模型索引之前会校验每个模型文件。
 
 ### 直接通过 Ollama 下载
 
