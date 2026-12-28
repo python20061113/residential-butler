@@ -419,7 +419,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
   const movableDecorProps = [];
   function registerMovableDecor(g, name, w, h, d, mass) {
     const lvl = buildFloor;
-    if (lvl < 0) return;
+    g.parent?.updateMatrixWorld?.(true);
     g.updateMatrixWorld?.(true);
     const mesh = g.children.find(o => o.isMesh) || null;
     if (!mesh) return;
@@ -3535,6 +3535,8 @@ export function startHouse(canvas, onInteract, onRoom, files) {
       take_out_pull:'正在取出物品',
       take_out_floor_walk:'正在打开地上文件夹',
       take_out_floor_unpack:'正在打开地上文件夹',
+      take_out_prop_walk:'正在翻乱物品',
+      take_out_prop_toss:'正在翻乱物品',
     })[phase] || (phase.startsWith('fetch')?'正在取件':phase.startsWith('move')?'正在搬运':phase.startsWith('tidy')?'正在整理':queue.length?'准备执行':'');
   }
   function showWork(now) {
@@ -3590,6 +3592,35 @@ export function startHouse(canvas, onInteract, onRoom, files) {
     return list
       .filter(e => e.floor === butlerFloor)
       .sort((a, b) => a.group.position.distanceTo(butler.position) - b.group.position.distanceTo(butler.position));
+  }
+  function findScatterProps(targetType, roomName, itemName = '') {
+    const kw = String(itemName || '').trim().toLowerCase();
+    const roomOf = e => {
+      if (!e?.group) return '';
+      const p = e.group.getWorldPosition(new THREE.Vector3());
+      return e.floor < 0 ? '地下室' : getRoomAt(p.x, p.z, e.floor);
+    };
+    const pool = targetType === 'clothes'
+      ? extension.props.filter(e => e?.item?.cloth && !e.busy && e.state !== 'held' && e.state !== 'butler')
+      : [...extension.props, ...movableDecorProps, ...devices.remotes].filter(e => {
+          if (!e || e.busy || e.state === 'held' || e.state === 'butler') return false;
+          if (targetType === 'props' && e.item?.cloth && !kw) return false;
+          return true;
+        });
+    const matchKw = e => !kw || String(e.item?.name || '').toLowerCase().includes(kw);
+    const filtered = pool.filter(matchKw);
+    if (roomName && roomName !== 'all') {
+      const inRoom = filtered.filter(e => roomOf(e) === roomName);
+      if (inRoom.length) return inRoom;
+      if (targetType === 'clothes') {
+        for (const fallback of ['衣帽间', '家务间']) {
+          const hit = filtered.filter(e => roomOf(e) === fallback);
+          if (hit.length) return hit;
+        }
+      }
+      return [];
+    }
+    return filtered;
   }
   function fetchLoose(entry){
     if(!entry||entry.physics||entry.state==='held'||entry.state==='butler')return;
@@ -3846,7 +3877,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
         }
         if(hit){
           // 0. If already within reach of final tidy waypoint, accept arrival instead of nudging into furniture/wall padding
-          if(butlerPath.length===1&&butlerTask?.phase==='tidy_walk'&&dist<=1.25){
+          if(butlerPath.length===1&&butlerTask?.phase==='tidy_walk'&&dist<=1.40){
             butlerPath.shift();
             return true;
           }
@@ -3932,15 +3963,17 @@ export function startHouse(canvas, onInteract, onRoom, files) {
             }
           }
           if(step.retry>now)return false;
-          step.retry=now+350;
+          step.retry=now+180;
           if(stepBlocked(step.x,step.z)){
-            const clearGoal=findNearestClear(step,stepBlocked,1.35);
+            const clearGoal=findNearestClear(step,stepBlocked,1.75);
             if(clearGoal){step.x=clearGoal.x;step.z=clearGoal.z;}
           }
-          const path=detour(butler.position,step,stepBlocked,{step:.20,maxIter:5000});
+          const path=detour(butler.position,step,stepBlocked,{step:.20,maxIter:8000,allowPartial:true,maxBestH:1.55})
+            || detour(butler.position,step,stepBlocked,{step:.30,maxIter:8000,allowPartial:true,maxBestH:2.2});
           if(path){butlerPath.splice(0,1,...path);return !butlerPath.length}
           if(!step.since)step.since=now;
-          if(now-step.since>4500){
+          const maxWait = butlerTask?.phase==='tidy_walk' ? 2500 : 4500;
+          if(now-step.since>maxWait){
             if(butlerTask?.phase==='tidy_walk'){
               butlerPath=[];
               return true;
@@ -4134,6 +4167,16 @@ export function startHouse(canvas, onInteract, onRoom, files) {
                 return;
               }
             }
+            if (Array.isArray(task.afterProps) && task.afterProps.length) {
+              const first = task.afterProps[0];
+              const fp = first.group.getWorldPosition(new THREE.Vector3());
+              butlerPath = planButlerPath(nearestNode(fp, first.floor), fp);
+              task.propQueue = task.afterProps.splice(0);
+              task.targetType = 'all';
+              task.tossedCount = 0;
+              task.phase = 'take_out_prop_walk';
+              return;
+            }
             butlerSay(`「${furnishings[task.furnKey]?.name || task.furnKey}」里没有可取出的物品。`, { duration: 3200 });
             mark(task.record, '柜格为空');
             butlerTask = null;
@@ -4148,6 +4191,16 @@ export function startHouse(canvas, onInteract, onRoom, files) {
         if (now < (task.nextPullAt || 0)) return;
         const item = task.queue.shift();
         if (!item) {
+          if (Array.isArray(task.afterProps) && task.afterProps.length) {
+            const first = task.afterProps[0];
+            const fp = first.group.getWorldPosition(new THREE.Vector3());
+            butlerPath = planButlerPath(nearestNode(fp, first.floor), fp);
+            task.propQueue = task.afterProps.splice(0);
+            task.targetType = 'all';
+            task.tossedCount = 0;
+            task.phase = 'take_out_prop_walk';
+            return;
+          }
           const label = furnishings[task.furnKey]?.name || task.furnKey;
           const extra = task.spilled > 0 ? `，并打开抖落了 ${task.spilled} 份子文件` : '';
           butlerSay(`已从「${label}」取出 ${task.pulled} 件物品${extra}。`, { duration: 3600 });
@@ -4179,6 +4232,16 @@ export function startHouse(canvas, onInteract, onRoom, files) {
       } else if (task.phase === 'take_out_floor_walk') {
         const cur = task.floorQueue?.[0];
         if (!cur) {
+          if (Array.isArray(task.afterProps) && task.afterProps.length) {
+            const first = task.afterProps[0];
+            const fp = first.group.getWorldPosition(new THREE.Vector3());
+            butlerPath = planButlerPath(nearestNode(fp, first.floor), fp);
+            task.propQueue = task.afterProps.splice(0);
+            task.targetType = 'all';
+            task.tossedCount = 0;
+            task.phase = 'take_out_prop_walk';
+            return;
+          }
           const n = task.unpackedCount || 0, sp = task.spilled || 0;
           butlerSay(n ? `已把地上 ${n} 个文件夹打开，抖落了 ${sp} 份子文件。` : '地上没有可继续打开的文件夹了。', { duration: 3600 });
           mark(task.record, n ? `已打开 ${n} 个` : '无可打开项');
@@ -4225,6 +4288,53 @@ export function startHouse(canvas, onInteract, onRoom, files) {
             task.unpacking = false;
             task.phase = 'take_out_floor_walk';
           });
+      } else if (task.phase === 'take_out_prop_walk') {
+        const cur = task.propQueue?.[0];
+        if (!cur) {
+          const n = task.tossedCount || 0;
+          const kindLabel = task.targetType === 'clothes' ? '件衣服' : '件物品';
+          butlerSay(n ? `已把 ${n} ${kindLabel}全部打乱扔到地上了。` : '这里没有可打乱的目标物品。', { duration: 3600 });
+          mark(task.record, n ? `已打乱 ${n} 件` : '无可处理物品');
+          butlerTask = null;
+          butlerWait = 2.5;
+          return;
+        }
+        const cp = cur.group.getWorldPosition(new THREE.Vector3());
+        const closeEnough = cur.floor === butlerFloor && Math.hypot(butler.position.x - cp.x, butler.position.z - cp.z) <= 1.35;
+        if (closeEnough || walkAlongPath()) {
+          stopLegs();
+          faceToward(cp.x, cp.z);
+          task.phase = 'take_out_prop_toss';
+          task.timer = now + 220;
+        }
+      } else if (task.phase === 'take_out_prop_toss') {
+        const cur = task.propQueue?.[0];
+        if (!cur) { task.phase = 'take_out_prop_walk'; return; }
+        if (now < task.timer) return;
+        task.propQueue.shift();
+        cur.group.updateMatrixWorld?.(true);
+        const cp = cur.group.getWorldPosition(new THREE.Vector3());
+        const baseY = cur.floor < 0 ? -bmDepth : cur.floor * rise;
+        const origin = cp.clone();
+        origin.y = Math.max(origin.y, baseY + .85);
+        // Toss outward away from wall/cabinet toward butler/room interior
+        let dirX = butler.position.x - cp.x, dirZ = butler.position.z - cp.z;
+        const dLen = Math.hypot(dirX, dirZ) || 1;
+        dirX /= dLen; dirZ /= dLen;
+        rightArmPivot.rotation.x = -1.18;
+        if (rightElbowPivot) rightElbowPivot.rotation.x = -.60;
+        cur.cloth?.onPick?.();
+        if (storage.butlerTossItem?.(cur, origin, dirX, dirZ, cur.floor, task.toss ? 2.6 : 1.0, task.toss)) {
+          task.tossedCount = (task.tossedCount || 0) + 1;
+        }
+        const next = task.propQueue[0];
+        if (next) {
+          const np = next.group.getWorldPosition(new THREE.Vector3());
+          const stayClose = next.floor === butlerFloor && Math.hypot(butler.position.x - np.x, butler.position.z - np.z) <= 1.45;
+          if (!stayClose) butlerPath = planButlerPath(nearestNode(np, next.floor), np);
+          else butlerPath = [];
+        } else butlerPath = [];
+        task.phase = 'take_out_prop_walk';
       } else if (task.phase === 'toggle_door_walk') {
         if (walkAlongPath()) {
           stopLegs();
@@ -5136,7 +5246,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
         seenDir.add(k);
         propDirectory.push({ name, room, status });
       };
-      for (const e of [...extension.props, ...devices.remotes]) {
+      for (const e of [...extension.props, ...movableDecorProps, ...devices.remotes]) {
         const nm = e?.item?.name;
         if (!nm || skipGeneric.has(nm)) continue;
         if (!(nm in propLocations) || e.state === 'held' || e.floor === floor) {
@@ -5383,10 +5493,51 @@ export function startHouse(canvas, onInteract, onRoom, files) {
             butlerTask = { phase: 'solo_open_cabinet', furniture: act.furniture, shelf: act.shelf || 1, cab };
           }
         } else if (act.type === 'take_out_items') {
-          const targetRoom = act.room || playerRoom;
-          const source = ['cabinet', 'floor', 'both'].includes(act.source) ? act.source : 'cabinet';
+          const targetType = ['files', 'clothes', 'props', 'all'].includes(act.target_type) ? act.target_type : 'files';
           const count = Math.min(20, Math.max(1, Number(act.count) || 8));
           const toss = act.toss !== false;
+          if (act.room === 'all' || (!act.room && !act.furniture && targetType === 'all')) {
+            const byFloor = {
+              0: ['客厅', '厨房', '家务间'],
+              1: ['衣帽间', '书房', '卧室', '展示厅'],
+              [-1]: ['地下室'],
+            };
+            const order = butlerFloor === 1
+              ? [...byFloor[1], ...byFloor[0], ...byFloor[-1]]
+              : butlerFloor === -1
+              ? [...byFloor[-1], ...byFloor[0], ...byFloor[1]]
+              : [...byFloor[0], ...byFloor[1], ...byFloor[-1]];
+            const [firstRoom, ...restRooms] = order;
+            for (const r of restRooms.reverse()) {
+              queue.unshift(Object.assign(() => {
+                this.runAction({ type: 'take_out_items', room: r, target_type: targetType, open_folders: true, count: Math.min(6, count), toss });
+              }, { record: { goal: `打乱${r}`, action: 'take_out_items', room: r, status: '待执行' } }));
+            }
+            this.runAction({ type: 'take_out_items', room: firstRoom, target_type: targetType, open_folders: true, count: Math.min(6, count), toss });
+            return;
+          }
+          const targetRoom = act.room || (targetType === 'clothes' ? '' : playerRoom);
+          const source = ['cabinet', 'floor', 'both'].includes(act.source) ? act.source : 'cabinet';
+          if (targetType === 'clothes' || targetType === 'props') {
+            const list = findScatterProps(targetType, targetRoom, act.item_name || '');
+            if (!list.length) {
+              const label = targetType === 'clothes' ? '衣服' : '可搬动物品';
+              butlerSay(`${targetRoom || '家里'}没有找到可以打乱的${label}。`, { duration: 3200 });
+              return;
+            }
+            const first = list[0];
+            const fp = first.group.getWorldPosition(new THREE.Vector3());
+            butlerPath = planButlerPath(nearestNode(fp, first.floor), fp);
+            butlerTask = {
+              phase: 'take_out_prop_walk',
+              room: targetRoom,
+              targetType,
+              toss,
+              propQueue: list.slice(0, count),
+              tossedCount: 0,
+            };
+            return;
+          }
           if (source === 'floor') {
             const list = findUnopenedFloorContainers(targetRoom);
             if (!list.length) {
@@ -5427,6 +5578,9 @@ export function startHouse(canvas, onInteract, onRoom, files) {
           if (cab) {
             const explicitShelf = Number.isInteger(act.shelf) && act.shelf >= 1;
             const shelf = explicitShelf ? act.shelf : 1;
+            const afterProps = targetType === 'all'
+              ? [...findScatterProps('clothes', targetRoom, act.item_name || ''), ...findScatterProps('props', targetRoom, act.item_name || '')].slice(0, count)
+              : null;
             butlerPath = planButlerPath(cab.node);
             butlerTask = {
               phase: 'take_out_walk',
@@ -5443,6 +5597,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
               pulled: 0,
               spilled: 0,
               queue: [],
+              afterProps,
             };
           }
         } else if (act.type === 'close_furniture') {
@@ -5517,6 +5672,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
           const wantRoom = String(act.room || '').trim();
           const allProps = [
             ...extension.props,
+            ...movableDecorProps,
             ...devices.remotes,
             ...bins.map(b => b.body).filter(Boolean),
             ...bins.map(b => b.cap).filter(Boolean),

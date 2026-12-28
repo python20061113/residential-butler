@@ -86,7 +86,23 @@ export function createTvController({ dataDir }) {
   let closing=null,grace;
   let chromeProc = null;
   let debugBase = '';
+  let browserWsUrl = '';
+  let browserCdp = null;
   let launching = null;
+  async function ensureBrowserCdp() {
+    if (browserCdp && browserCdp.ws.readyState === 1) return browserCdp;
+    if (!browserWsUrl) {
+      const base = await ensureBrowser();
+      const ver = await fetch(base + '/json/version', { signal: AbortSignal.timeout(4000) }).then(r => r.json());
+      if (ver?.webSocketDebuggerUrl) browserWsUrl = ver.webSocketDebuggerUrl;
+    }
+    if (!browserWsUrl) throw new Error('浏览器控制通道未就绪');
+    const c = new CdpSession(browserWsUrl);
+    await c.ready;
+    c.ws.once('close', () => { if (browserCdp === c) browserCdp = null; });
+    browserCdp = c;
+    return c;
+  }
   const slots = new Map();
 
   function getSlot(tvId) {
@@ -155,6 +171,9 @@ export function createTvController({ dataDir }) {
         if (chromeProc === proc) {
           chromeProc = null;
           debugBase = '';
+          browserWsUrl = '';
+          browserCdp?.close();
+          browserCdp = null;
           for (const slot of slots.values()) {
             slot.cdp?.close();
             slot.cdp = null;
@@ -174,6 +193,7 @@ export function createTvController({ dataDir }) {
         proc.once('exit', code => { clearTimeout(timer); reject(new Error(`后台浏览器退出(${code})`)); });
         proc.once('error', err => { clearTimeout(timer); reject(err); });
       });
+      browserWsUrl = wsUrl;
       debugBase = wsUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/.*/, '');
       return debugBase;
     })().finally(() => { launching = null; });
@@ -248,6 +268,9 @@ export function createTvController({ dataDir }) {
     if (slot.screencasting) {
       await slot.cdp.send('Page.stopScreencast').catch(() => {});
     }
+    if (tier === 'focus') {
+      await slot.cdp.send('Page.bringToFront').catch(() => {});
+    }
     slot.screencasting = true;
     await slot.cdp.send('Page.startScreencast', {
       format: 'jpeg',
@@ -256,7 +279,7 @@ export function createTvController({ dataDir }) {
       maxHeight: preset.maxHeight,
       everyNthFrame: preset.everyNthFrame,
     }).catch(() => {});
-    if (wasHidden && slot.powered && slot.cdp) {
+    if ((wasHidden || prevTier !== tier) && slot.powered && slot.cdp) {
       const seqBefore = slot.frameSeq;
       const cdpRef = slot.cdp;
       setTimeout(() => {
@@ -304,14 +327,31 @@ export function createTvController({ dataDir }) {
     const base = await ensureBrowser();
     if (slot.cdp && slot.cdp.ws.readyState === 1) return slot.cdp;
     const url = normalizeUrl(initialUrl || slot.url || DEFAULT_URLS[slot.id]);
-    const res = await fetch(`${base}/json/new?${encodeURIComponent('about:blank')}`, { method: 'PUT' });
-    if (!res.ok) throw new Error('无法创建电视浏览器标签页');
-    const info = await res.json();
+    let info = null;
+    try {
+      const bCdp = await ensureBrowserCdp();
+      const created = await bCdp.send('Target.createTarget', {
+        url: 'about:blank',
+        width: WIDTH,
+        height: HEIGHT,
+        newWindow: true,
+      });
+      if (created?.targetId) {
+        const list = await fetch(`${base}/json/list`).then(r => r.json());
+        info = list.find(t => t.id === created.targetId) || null;
+      }
+    } catch {}
+    if (!info) {
+      const res = await fetch(`${base}/json/new?${encodeURIComponent('about:blank')}`, { method: 'PUT' });
+      if (!res.ok) throw new Error('无法创建电视浏览器标签页');
+      info = await res.json();
+    }
     slot.targetId = info.id;
     const cdp = new CdpSession(info.webSocketDebuggerUrl);
     await cdp.ready;
     slot.cdp = cdp;
     await cdp.send('Page.enable');
+    await cdp.send('Page.bringToFront').catch(() => {});
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: WIDTH,
       height: HEIGHT,
@@ -787,6 +827,9 @@ export function createTvController({ dataDir }) {
 
   async function shutdown() {
     clearInterval(watchdog);clearTimeout(grace);
+    browserCdp?.close();
+    browserCdp = null;
+    browserWsUrl = '';
     for (const slot of slots.values()) {
       slot.powered = false;
       slot.cdp?.close();

@@ -1675,7 +1675,9 @@ export function createStorage({ renderer, scene, camera, surfaces, level, load, 
     const curFloor = level();
     const baseY = curFloor < 0 ? (-(physicsEnv?.bmDepth ?? 3.8)) : curFloor * (physicsEnv?.rise ?? 3.22);
     const wallMeshes = (physicsEnv?.walls ?? []).filter(w => w.parent && w.userData.acousticKind === 'wall' && (w.userData.floor ?? curFloor) === curFloor);
-    const wallHit = wallMeshes.length ? ray.intersectObjects(wallMeshes, false)[0] : null;
+    const solidMeshes = (physicsEnv?.solids ?? []).filter(m => m?.parent && m.visible && (m.userData?.floor === undefined || m.userData.floor === curFloor));
+    const blockMeshes = solidMeshes.length ? [...wallMeshes, ...solidMeshes] : wallMeshes;
+    const wallHit = blockMeshes.length ? ray.intersectObjects(blockMeshes, false)[0] : null;
     const wallDist = wallHit ? wallHit.distance - .04 : 5;
     const hits=ray.intersectObjects(supports(curFloor,entry),false);
     const hit=hits.find(item=>{
@@ -1726,6 +1728,11 @@ export function createStorage({ renderer, scene, camera, surfaces, level, load, 
       placeY = Math.max(placeY, baseY + rugTop + .003);
     }
     entry.group.position.set(safePt.x, placeY, safePt.z);
+    if (!binSurface && !lidBin && hit.point.y > baseY + .14 && Math.hypot(safePt.x - hit.point.x, safePt.z - hit.point.z) > .06) {
+      entry.restsOn = null;
+      entry.onFloor = false;
+      return throwHeld(0, { entry, fall: true });
+    }
     if (binSurface && binSurface.detached) {
       entry.group.updateMatrixWorld?.(true);
       binSurface.shell.parent?.updateWorldMatrix?.(true, false);

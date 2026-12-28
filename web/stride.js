@@ -69,7 +69,7 @@ export function clearLine(a, b, blocked, step = .12) {
 export function findNearestClear(pt, blocked, maxR = 1.05) {
   if (!pt) return null;
   if (!blocked(pt.x, pt.z)) return { x: pt.x, z: pt.z };
-  const rings = [.14, .26, .40, .56, .74, .92, 1.05];
+  const rings = [.14, .26, .40, .56, .74, .92, 1.08, 1.28, 1.50, 1.75, 2.00];
   for (const r of rings) {
     if (r > maxR + 1e-4) break;
     const count = r < .45 ? 12 : 16;
@@ -92,8 +92,8 @@ export function detour(start, goal, blocked, opts = {}) {
   const allowPartial = !!opts.allowPartial;
   const maxBestH = allowPartial ? (opts.maxBestH ?? 1.35) : reachTol;
 
-  const s = findNearestClear(start, blocked, .95);
-  const g = findNearestClear(goal, blocked, 1.05);
+  const s = findNearestClear(start, blocked, 1.35);
+  const g = findNearestClear(goal, blocked, opts.goalClearR ?? 1.65);
   if (!s || !g) return null;
   if (clearLine(s, g, blocked, .10)) return [{ ...goal, x: g.x, z: g.z }];
 
