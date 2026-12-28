@@ -66,6 +66,21 @@ export function startHouse(canvas, onInteract, onRoom, files) {
 
   let buildFloor = 0;
   let floor = 0;
+  const butlerCam = new THREE.PerspectiveCamera(72, window.innerWidth / (window.innerHeight || 1), 0.08, 120);
+  butlerCam.rotation.order = 'YXZ';
+  let butlerPov = false, povYawOff = 0, povPitchOff = 0;
+  const _bEye = new THREE.Vector3();
+  function setButlerPov(on) {
+    const next = !!on;
+    if (butlerPov === next) return butlerPov;
+    butlerPov = next;
+    povYawOff = 0;
+    povPitchOff = 0;
+    const reticle = document.getElementById('reticle');
+    if (reticle) reticle.hidden = butlerPov;
+    files.notify(butlerPov ? '已切换至管家第一视角（按 V 或 Esc 退出，按 T 可继续吩咐管家）' : '已切回主人视角');
+    return butlerPov;
+  }
 
   function getRoomAt(x, z, lvl) {
     if (lvl < 0) return '地下室';
@@ -2063,6 +2078,12 @@ export function startHouse(canvas, onInteract, onRoom, files) {
         return;
       }
     }
+    if (!open && butlerFloor === doorObj.floor && Math.hypot(butler.position.x - doorObj.x, butler.position.z - doorObj.z) < 1.65) {
+      Object.assign(ob, previous);
+      doorObj.open = wasOpen;
+      if (wasOpen) doorObj.autoCloseAt = performance.now() + 1400;
+      return;
+    }
     if (wasOpen !== open) {
       const dBaseY = doorObj.floor < 0 ? -bmDepth : (doorObj.floor || 0) * rise;
       soundEngine.playEffect(open ? 'door_open' : 'door_close', new THREE.Vector3(doorObj.x, dBaseY + 1.1, doorObj.z), { intensity: 1.0, ignoreOccluders: [doorObj.doorPanel] });
@@ -2693,6 +2714,13 @@ export function startHouse(canvas, onInteract, onRoom, files) {
   document.addEventListener('mousemove', event => {
     if(document.pointerLockElement!==canvas || performance.now()-lockedAt<60 ||
        document.hidden || talking) return;
+    if (butlerPov) {
+      if (Number.isFinite(event.movementX) && Math.max(Math.abs(event.movementX), Math.abs(event.movementY)) <= 260) {
+        povYawOff = THREE.MathUtils.clamp(povYawOff - event.movementX * 0.0022, -1.1, 1.1);
+        povPitchOff = THREE.MathUtils.clamp(povPitchOff - event.movementY * 0.0022, -0.55, 0.45);
+      }
+      return;
+    }
     queueLook(event.movementX,event.movementY);
   });
   const charge = document.getElementById('charge'), power = document.getElementById('power');
@@ -2732,6 +2760,16 @@ export function startHouse(canvas, onInteract, onRoom, files) {
     if(event.code==='KeyE' && talking && event.repeat){event.preventDefault();return;}
     if(devices.ui.open)return;
     if(event.target?.closest?.('input,textarea,select,[contenteditable]') || event.isComposing || talking) return;
+    if (event.code === 'KeyV' && !event.repeat && !studyFocused && !vinylFocused && !seatedSeat && !storage.isReading()) {
+      event.preventDefault();
+      setButlerPov(!butlerPov);
+      return;
+    }
+    if (event.code === 'Escape' && butlerPov) {
+      event.preventDefault();
+      setButlerPov(false);
+      return;
+    }
     if (studyFocused) {
       if (event.code === 'Escape') { event.preventDefault(); leaveStudyStation(); }
       else if (event.code === 'Slash' || event.code === 'Enter') { event.preventDefault(); vinylSystem.openIme('study'); }
@@ -2848,6 +2886,8 @@ export function startHouse(canvas, onInteract, onRoom, files) {
     renderer.setSize(w, h, false);
     camera.aspect = w / (h || 1);
     camera.updateProjectionMatrix();
+    butlerCam.aspect = w / (h || 1);
+    butlerCam.updateProjectionMatrix();
   }
   window.addEventListener('resize', resize);
   resize();
@@ -3856,14 +3896,14 @@ export function startHouse(canvas, onInteract, onRoom, files) {
 
     // Auto-open nearby room doors when butler walks through
     for (const d of roomDoors) {
-      if (butlerPath.length && d.floor === butlerFloor && !d.open && Math.hypot(butler.position.x - d.x, butler.position.z - d.z) < 2.25) {
-        setDoorOpen(d, true, 2400);
+      if (butlerPath.length && d.floor === butlerFloor && !d.open && Math.hypot(butler.position.x - d.x, butler.position.z - d.z) < 2.65) {
+        setDoorOpen(d, true, 4200);
       }
       if (d.autoCloseAt && now >= d.autoCloseAt) {
-        if (Math.hypot(butler.position.x - d.x, butler.position.z - d.z) > 1.35 &&
-            Math.hypot(camera.position.x - d.x, camera.position.z - d.z) > 2.2) {
+        if (Math.hypot(butler.position.x - d.x, butler.position.z - d.z) > 2.15 &&
+            Math.hypot(camera.position.x - d.x, camera.position.z - d.z) > 2.4) {
           setDoorOpen(d, false);
-        } else d.autoCloseAt = now + 800;
+        } else d.autoCloseAt = now + 1400;
       }
     }
 
@@ -3925,7 +3965,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
           // 1. Open any nearby closed room door blocking the path
           const nearbyClosed=roomDoors.find(d=>d.floor===butlerFloor&&!d.open&&(Math.hypot(butler.position.x-d.x,butler.position.z-d.z)<2.6||Math.hypot(hitX-d.x,hitZ-d.z)<1.3));
           if(nearbyClosed){
-            setDoorOpen(nearbyClosed,true,2400);
+            setDoorOpen(nearbyClosed,true,4200);
             return false;
           }
           // 2. Close any open cabinet drawer blocking the walkway
@@ -4775,7 +4815,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
     basement.visible = floor < 0 || trapOpen || onStair2 || inStorageRoom1F;
     syncRoomLightVisibility();
     const prevTrapAngle = trapAngle;
-    trapAngle = THREE.MathUtils.damp(trapAngle, trapOpen ? 1.50 : 0, 9, dt);
+    trapAngle = THREE.MathUtils.damp(trapAngle, trapOpen ? 1.50 : 0, 4.2, dt);
     if (Math.abs(trapAngle - prevTrapAngle) > 1e-4) panelsDirty = true;
     trapHingeN.rotation.x = -trapAngle;
     trapHingeS.rotation.x = trapAngle;
@@ -4784,7 +4824,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
     panelsDirty = false;
     for (const d of roomDoors) {
       const targetAngle = d.open ? d.openDir * 1.55 : 0;
-      const nextAngle = THREE.MathUtils.damp(d.angle, targetAngle, 9, dt);
+      const nextAngle = THREE.MathUtils.damp(d.angle, targetAngle, 4.0, dt);
       if (Math.abs(nextAngle - d.angle) > 1e-4) anyPanelMoving = true;
       d.angle = nextAngle;
       d.hinge.rotation.y = d.angle;
@@ -4915,7 +4955,7 @@ export function startHouse(canvas, onInteract, onRoom, files) {
         done?.();
       }
     }
-    const lockedView = !!(seatedSeat || devices.ui.open || vinylFocused || studyFocused || camGlide);
+    const lockedView = !!(seatedSeat || devices.ui.open || vinylFocused || studyFocused || camGlide || butlerPov);
     const wantCrouch = !lockedView && !talking && !storage.isReading() && (active.has('ControlLeft') || active.has('ControlRight'));
     crouchBlend = THREE.MathUtils.damp(crouchBlend, wantCrouch ? 1 : 0, 12, dt);
     const eyeHeight = 1.68 - crouchBlend * 0.58;
@@ -5070,11 +5110,40 @@ export function startHouse(canvas, onInteract, onRoom, files) {
       camera.rotation.x,
       crouchBlend,
     );
-    roomVisibility.hide(camera);
+    const savedUpperVis = upper.visible, savedBmVis = basement.visible;
+    const savedHeadVis = head.visible, savedBubbleVis = speechBubble.visible;
+    let activeCam = camera;
+    if (butlerPov) {
+      butler.updateMatrixWorld(true);
+      head.getWorldPosition(_bEye);
+      const bYaw = butler.rotation.y;
+      butlerCam.position.set(_bEye.x + Math.sin(bYaw) * 0.19, _bEye.y + 0.02, _bEye.z + Math.cos(bYaw) * 0.19);
+      butlerCam.rotation.y = bYaw + Math.PI + povYawOff;
+      butlerCam.rotation.x = THREE.MathUtils.clamp(head.rotation.x + (butler.userData.rig?.body?.rotation?.x || 0) * 0.45 + povPitchOff, -0.75, 0.55);
+      butlerCam.rotation.z = 0;
+      const bOnStair1 = butler.position.x > 0.85 && butler.position.x < 2.8 && butler.position.z > -3.4 && butler.position.z < 2.8;
+      const bOnStair2 = butler.position.x > -8.7 && butler.position.x < -4.1 && butler.position.z > -8.1 && butler.position.z < -6.3;
+      upper.visible = butlerFloor === 1 || bOnStair1 || (butlerFloor === 0 && (butler.position.z > 8.2 || Math.abs(butler.position.x) < 2.88));
+      basement.visible = butlerFloor < 0 || trapOpen || bOnStair2 || (butlerFloor === 0 && butler.position.x < -2.2 && butler.position.z < -2.0);
+      syncRoomLightVisibility(true);
+      head.visible = false;
+      speechBubble.visible = false;
+      activeCam = butlerCam;
+    }
+    roomVisibility.hide(activeCam);
     try {
-      mirrorManager.update(renderer, scene, camera, ++mirrorFrame);
-      renderer.render(scene, camera);
-    } finally {roomVisibility.restore()}
+      mirrorManager.update(renderer, scene, activeCam, ++mirrorFrame);
+      renderer.render(scene, activeCam);
+    } finally {
+      roomVisibility.restore();
+      if (butlerPov) {
+        upper.visible = savedUpperVis;
+        basement.visible = savedBmVis;
+        head.visible = savedHeadVis;
+        speechBubble.visible = savedBubbleVis;
+        syncRoomLightVisibility(true);
+      }
+    }
   });
 
   function shelfSource(task){
@@ -5810,6 +5879,8 @@ export function startHouse(canvas, onInteract, onRoom, files) {
       };
     },
     walk: resumeWalk,
+    setButlerPov,
+    isButlerPov: () => butlerPov,
   };
   return house;
 }
